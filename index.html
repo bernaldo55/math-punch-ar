@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Math Punch AR - Game Numerasi SD</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background: #111827; color: #fff; overflow: hidden; height: 100vh; width: 100vw; display: flex; justify-content: center; align-items: center; }
+    
+    .overlay-panel {
+      position: absolute; z-index: 20; background: rgba(17, 24, 39, 0.95);
+      border: 2px solid #3B82F6; border-radius: 20px; padding: 28px;
+      width: 92%; max-width: 480px; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+    h1 { font-size: 2rem; color: #60A5FA; margin-bottom: 6px; }
+    p.subtitle { color: #9CA3AF; font-size: 0.92rem; margin-bottom: 18px; }
+    
+    .form-group { text-align: left; margin-bottom: 14px; }
+    label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px; color: #D1D5DB; }
+    input, select {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #374151;
+      background: #1F2937; color: #fff; font-size: 1rem; outline: none;
+    }
+    input:focus, select:focus { border-color: #3B82F6; }
+    
+    .btn {
+      width: 100%; padding: 14px; border: none; border-radius: 12px;
+      background: linear-gradient(135deg, #2563EB, #3B82F6); color: white;
+      font-size: 1.1rem; font-weight: bold; cursor: pointer; margin-top: 10px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(59, 130, 246, 0.4); }
+    .btn:disabled { background: #4B5563; cursor: not-allowed; transform: none; }
+
+    #game-container { position: relative; width: 100vw; height: 100vh; display: none; }
+    video { display: none; }
+    canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    #hud {
+      position: absolute; top: 0; left: 0; width: 100%; padding: 14px 20px;
+      display: flex; justify-content: space-between; align-items: center;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+      z-index: 10; pointer-events: none; gap: 8px;
+    }
+    .hud-box { background: rgba(31, 41, 55, 0.88); padding: 8px 14px; border-radius: 12px; border: 1px solid #4B5563; }
+    .hud-label { font-size: 0.7rem; color: #9CA3AF; text-transform: uppercase; }
+    .hud-val { font-size: 1.2rem; font-weight: 800; color: #FBBF24; }
+    
+    #mission-banner {
+      position: absolute; top: 80px; left: 50%; transform: translateX(-50%);
+      background: rgba(37, 99, 235, 0.94); border: 2px solid #93C5FD;
+      padding: 12px 26px; border-radius: 50px; z-index: 10;
+      font-size: 1.3rem; font-weight: 800; text-align: center;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5); pointer-events: none;
+      white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+    .stat-card { background: #1F2937; padding: 10px; border-radius: 10px; }
+    .stat-card span { display: block; font-size: 0.75rem; color: #9CA3AF; }
+    .stat-card strong { font-size: 1.25rem; color: #34D399; }
+
+    table.lb-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    table.lb-table th, table.lb-table td { padding: 8px 10px; border-bottom: 1px solid #374151; text-align: left; }
+    table.lb-table th { color: #9CA3AF; font-size: 0.8rem; }
+    .rank-1 { color: #FBBF24; font-weight: bold; }
+    
+    .hidden { display: none !important; }
+    .tip-box { font-size: 0.8rem; color: #93C5FD; background: rgba(30, 58, 138, 0.4); padding: 8px; border-radius: 8px; margin-top: 12px; }
+    .db-badge { display: inline-block; font-size: 0.75rem; padding: 4px 10px; border-radius: 20px; margin-bottom: 12px; background: #064E3B; color: #6EE7B7; border: 1px solid #059669; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. LOBBY SCREEN -->
+  <div id="lobby-screen" class="overlay-panel">
+    <h1>🫧 Math Punch AR</h1>
+    <div id="db-status" class="db-badge">● Terhubung ke Spreadsheet</div>
+    <p class="subtitle">Pecahkan gelembung jawaban yang benar menggunakan gerakan tanganmu di depan kamera!</p>
+    
+    <div class="form-group">
+      <label for="player-name">Nama Lengkap Siswa</label>
+      <input type="text" id="player-name" placeholder="Contoh: Budi Santoso" autocomplete="off">
+    </div>
+    
+    <div class="form-group">
+      <label for="player-grade">Pilih Kelas</label>
+      <select id="player-grade">
+        <option value="1">Kelas 1 SD (Bilangan 1–20 & Perbandingan)</option>
+        <option value="2">Kelas 2 SD (Tambah, Kurang & Pola Bilangan)</option>
+        <option value="3">Kelas 3 SD (Kali, Bagi & Nilai Tempat)</option>
+        <option value="4">Kelas 4 SD (Kelipatan, Faktor & Bilangan Prima)</option>
+        <option value="5">Kelas 5 SD (Pecahan, Desimal, Persen, Satuan Panjang & Berat)</option>
+        <option value="6">Kelas 6 SD (Pangkat/Akar, Operasi Pecahan, Bangun Ruang & Peluang)</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="sensitivity">Sensitivitas Gerakan Kamera</label>
+      <select id="sensitivity">
+        <option value="35">Normal (Ruangan Terang)</option>
+        <option value="25">Tinggi (Gerakan Ringan / Cahaya Redup)</option>
+        <option value="50">Rendah (Latar Belakang Ramai)</option>
+      </select>
+    </div>
+
+    <button id="btn-start" class="btn" onclick="initGame()">Izinkan Kamera & Mulai</button>
+    <div class="tip-box">Pastikan posisi berdiri/duduk berjarak ±1 meter dari webcam agar tangan terlihat jelas.</div>
+  </div>
+
+  <!-- 2. GAME ARENA -->
+  <div id="game-container">
+    <div id="hud">
+      <div class="hud-box">
+        <div class="hud-label">Pemain</div>
+        <div class="hud-val" id="hud-player" style="color:#fff; font-size:1rem;">-</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Skor</div>
+        <div class="hud-val" id="hud-score">0</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Kombo</div>
+        <div class="hud-val" id="hud-combo" style="color:#34D399;">0x</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Sisa Waktu</div>
+        <div class="hud-val" id="hud-time" style="color:#F87171;">60s</div>
+      </div>
+    </div>
+
+    <div id="mission-banner">Memuat Soal...</div>
+
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="game-canvas"></canvas>
+  </div>
+
+  <!-- 3. GAME OVER & LEADERBOARD -->
+  <div id="gameover-screen" class="overlay-panel hidden">
+    <h1>🎉 Waktu Habis!</h1>
+    <p class="subtitle" id="go-summary">Hebat sekali!</p>
+
+    <div class="stats-grid">
+      <div class="stat-card"><span>Skor Akhir</span><strong id="go-score">0</strong></div>
+      <div class="stat-card"><span>Benar / Salah</span><strong id="go-bs" style="color:#60A5FA;">0 / 0</strong></div>
+      <div class="stat-card"><span>Akurasi</span><strong id="go-acc" style="color:#FBBF24;">0%</strong></div>
+    </div>
+
+    <h3 style="font-size:1rem; color:#D1D5DB; margin-top:10px;">🏆 Top 5 Peringkat Kelas <span id="go-grade"></span></h3>
+    <div id="lb-loading" style="font-size:0.85rem; color:#9CA3AF; padding:12px;">Menyimpan skor ke Spreadsheet...</div>
+    <table class="lb-table hidden" id="lb-table">
+      <thead>
+        <tr><th>#</th><th>Nama Siswa</th><th>Skor</th><th>Akurasi</th></tr>
+      </thead>
+      <tbody id="lb-body"></tbody>
+    </table>
+
+    <button class="btn" onclick="resetToLobby()">Main Lagi</button>
+  </div>
+
+<script>
+  // =========================================================================
+  // TEMPELKAN URL WEB APP APPS SCRIPT ANDA DI BAWAH INI:
+  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx7Fy8mPAWYZTZ9s1jhCDz9W2fhfoGpLVy2RzSZEY885Eapvummqm4ptPmhPBq4RZt6Rg/exec';
+  // =========================================================================
+
+  // Cek status konfigurasi URL saat halaman dimuat
+  window.addEventListener('DOMContentLoaded', () => {
+    const badge = document.getElementById('db-status');
+    if (!SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) {
+      badge.style.background = '#7F1D1D';
+      badge.style.color = '#FCA5A5';
+      badge.style.borderColor = '#DC2626';
+      badge.innerText = '⚠ URL Spreadsheet Belum Diisi';
+    }
+  });
+
+  let playerName = '';
+  let playerGrade = 1;
+  let motionThreshold = 35;
+  
+  let score = 0;
+  let correctCount = 0;
+  let wrongCount = 0;
+  let combo = 0;
+  let timeLeft = 60;
+  let isPlaying = false;
+
+  let currentMission = null;
+  let customQuestions = [];
+  let bubbles = [];
+  let particles = [];
+  let floatingTexts = [];
+
+  let gameTimerInterval = null;
+  let missionTimerInterval = null;
+  let animFrameId = null;
+
+  const video = document.getElementById('webcam');
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  const motionCanvas = document.createElement('canvas');
+  const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+  const M_WIDTH = 160;
+  const M_HEIGHT = 120;
+  motionCanvas.width = M_WIDTH;
+  motionCanvas.height = M_HEIGHT;
+  let prevFrameData = null;
+
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playSound(type) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+
+    if (type === 'pop') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.12);
+      gain.gain.setValueAtTime(0.3, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+      osc.start(now); osc.stop(now + 0.15);
+    } else if (type === 'wrong') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.linearRampToValueAtTime(110, now + 0.25);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
+      osc.start(now); osc.stop(now + 0.28);
+    } else if (type === 'level') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(660, now + 0.1);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+      osc.start(now); osc.stop(now + 0.25);
+    }
+  }
+
+  function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+  function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+
+  function generateMission(grade) {
+    if (customQuestions.length > 0 && Math.random() < 0.25) {
+      return customQuestions[randInt(0, customQuestions.length - 1)];
+    }
+
+    const g = Number(grade);
+    
+    if (g === 1) {
+      const mode = randInt(1, 3);
+      if (mode === 1) {
+        const batas = randInt(8, 14);
+        return {
+          prompt: `Pecahkan angka LEBIH DARI ${batas}!`,
+          correct: [String(batas + 1), String(batas + 3), String(batas + 5)],
+          wrong: [String(batas - 1), String(batas - 3), String(batas - 5)]
+        };
+      } else if (mode === 2) {
+        return { prompt: `Pecahkan semua ANGKA GENAP!`, correct: ['2', '6', '10', '14', '18'], wrong: ['1', '5', '9', '13', '17'] };
+      } else {
+        return { prompt: `Pecahkan semua ANGKA GANJIL!`, correct: ['3', '7', '11', '15', '19'], wrong: ['4', '8', '12', '16', '20'] };
+      }
+    }
+
+    if (g === 2) {
+      const mode = randInt(1, 3);
+      if (mode === 1) {
+        const a = randInt(12, 45), b = randInt(5, 30), ans = a + b;
+        return { prompt: `Pecahkan hasil dari ${a} + ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 2), String(ans - 3), String(ans + 10), String(ans - 1)] };
+      } else if (mode === 2) {
+        const a = randInt(30, 80), b = randInt(8, 25), ans = a - b;
+        return { prompt: `Pecahkan hasil dari ${a} - ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 3), String(ans - 2), String(ans + 10), String(ans - 5)] };
+      } else {
+        const kel = [5, 10][randInt(0, 1)];
+        return { prompt: `Pecahkan semua KELIPATAN ${kel}!`, correct: [String(kel * 2), String(kel * 4), String(kel * 7)], wrong: [String(kel * 2 + 2), String(kel * 3 + 1), String(kel * 5 + 3)] };
+      }
+    }
+
+    if (g === 3) {
+      const mode = randInt(1, 3);
+      if (mode === 1) {
+        const a = randInt(3, 9), b = randInt(4, 9), ans = a * b;
+        return { prompt: `Pecahkan hasil dari ${a} × ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + a), String(ans - b), String(ans + 4), String(ans - 3)] };
+      } else if (mode === 2) {
+        const b = randInt(3, 8), ans = randInt(4, 9), a = b * ans;
+        return { prompt: `Pecahkan hasil dari ${a} ÷ ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 1), String(ans + 2), String(ans - 1), String(b)] };
+      } else {
+        const r = randInt(2, 7);
+        return { prompt: `Pecahkan bilangan dengan RATUSAN = ${r}!`, correct: [`${r}15`, `${r}80`, `${r}04`], wrong: [`1${r}5`, `80${r}`, `${r + 1}20`] };
+      }
+    }
+
+    if (g === 4) {
+      const mode = randInt(1, 3);
+      if (mode === 1) {
+        const k = randInt(6, 9);
+        return { prompt: `Pecahkan semua KELIPATAN ${k}!`, correct: [String(k * 2), String(k * 3), String(k * 5)], wrong: [String(k * 2 + 1), String(k * 4 - 1), String(k * 3 + 2)] };
+      } else if (mode === 2) {
+        const bankFaktor = [
+          { n: 24, c: ['3', '4', '6', '8', '12'], w: ['5', '7', '9', '10'] },
+          { n: 36, c: ['4', '6', '9', '12', '18'], w: ['5', '7', '8', '15'] },
+          { n: 30, c: ['3', '5', '6', '10', '15'], w: ['4', '7', '8', '12'] }
+        ];
+        const pilih = bankFaktor[randInt(0, bankFaktor.length - 1)];
+        return { prompt: `Pecahkan semua FAKTOR dari ${pilih.n}!`, correct: pilih.c, wrong: pilih.w };
+      } else {
+        return { prompt: `Pecahkan semua BILANGAN PRIMA!`, correct: ['2', '3', '5', '7', '11', '13', '17'], wrong: ['4', '6', '9', '12', '15', '21'] };
+      }
+    }
+
+    if (g === 5) {
+      const bank5 = [
+        { prompt: 'Pecahkan yang senilai dengan 1/2 !', correct: ['2/4', '3/6', '0,5', '50%'], wrong: ['1/3', '0,25', '25%', '2/5'] },
+        { prompt: 'Pecahkan yang senilai dengan 3/4 !', correct: ['6/8', '0,75', '75%'], wrong: ['3/5', '0,34', '34%', '0,5'] },
+        { prompt: 'Pecahkan yang senilai dengan 1/5 !', correct: ['2/10', '0,2', '20%'], wrong: ['0,5', '50%', '1/2', '0,15'] },
+        { prompt: 'Konversi: 2,5 km = ... meter?', correct: ['2.500 m', '2.500 m'], wrong: ['250 m', '25.000 m', '25 m', '500 m'] },
+        { prompt: 'Konversi: 350 cm = ... meter?', correct: ['3,5 m', '3,5 m'], wrong: ['35 m', '0,35 m', '3.500 m', '350 m'] },
+        { prompt: 'Konversi: 4.500 gram = ... kg?', correct: ['4,5 kg', '4,5 kg'], wrong: ['45 kg', '0,45 kg', '450 kg', '4 kg'] },
+        { prompt: 'Konversi: 2 ton = ... kg?', correct: ['2.000 kg', '2.000 kg'], wrong: ['200 kg', '20 kg', '20.000 kg', '500 kg'] }
+      ];
+      return bank5[randInt(0, bank5.length - 1)];
+    }
+
+    if (g === 6) {
+      const bank6 = [
+        { prompt: 'Pecahkan hasil dari 7² + √16 !', correct: ['53', '53'], wrong: ['18', '51', '65', '23'] },
+        { prompt: 'Pecahkan hasil dari √144 - 2³ !', correct: ['4', '4'], wrong: ['6', '8', '10', '2'] },
+        { prompt: 'Pecahkan semua BILANGAN KUADRAT!', correct: ['16', '25', '36', '49', '64'], wrong: ['12', '18', '27', '45', '50'] },
+        { prompt: 'Operasi Pecahan: 1/2 + 1/4 = ...', correct: ['3/4', '3/4'], wrong: ['2/6', '1/3', '2/4', '1/8'] },
+        { prompt: 'Operasi Pecahan: 3/4 - 1/2 = ...', correct: ['1/4', '1/4'], wrong: ['2/2', '1/2', '2/4', '3/8'] },
+        { prompt: 'Operasi Pecahan: 2/3 × 3/4 = ...', correct: ['1/2', '6/12'], wrong: ['5/7', '8/9', '1/4', '2/4'] },
+        { prompt: 'Operasi Pecahan: 1/2 ÷ 1/4 = ...', correct: ['2', '2'], wrong: ['1/8', '1/2', '4', '1/4'] },
+        { prompt: 'Volume KUBUS dengan rusuk 4 cm?', correct: ['64 cm³', '64 cm³'], wrong: ['16 cm³', '48 cm³', '24 cm³', '96 cm³'] },
+        { prompt: 'Luas Permukaan KUBUS rusuk 3 cm?', correct: ['54 cm²', '54 cm²'], wrong: ['27 cm²', '18 cm²', '36 cm²', '9 cm²'] },
+        { prompt: 'Volume BALOK (p=5, l=3, t=2 cm)?', correct: ['30 cm³', '30 cm³'], wrong: ['10 cm³', '15 cm³', '60 cm³', '20 cm³'] },
+        { prompt: 'Peluang muncul ANGKA pada 1 koin?', correct: ['1/2', '0,5'], wrong: ['1/4', '1/6', '1', '1/3'] },
+        { prompt: 'Peluang muncul mata dadu GENAP?', correct: ['1/2', '3/6'], wrong: ['1/6', '2/6', '1/3', '4/6'] }
+      ];
+      return bank6[randInt(0, bank6.length - 1)];
+    }
+  }
+
+  function spawnBubbles() {
+    bubbles = [];
+    if (!currentMission) return;
+
+    const totalBubbles = 5;
+    const numCorrect = 2;
+    let pool = [];
+
+    for (let i = 0; i < numCorrect; i++) {
+      pool.push({ text: currentMission.correct[randInt(0, currentMission.correct.length - 1)], isCorrect: true });
+    }
+    for (let i = numCorrect; i < totalBubbles; i++) {
+      pool.push({ text: currentMission.wrong[randInt(0, currentMission.wrong.length - 1)], isCorrect: false });
+    }
+    pool = shuffle(pool);
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const radius = Math.max(48, Math.min(w, h) * 0.085);
+    const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#06B6D4', '#F59E0B'];
+
+    pool.forEach((item, idx) => {
+      const sliceW = (w - radius * 2.5) / totalBubbles;
+      const x = radius * 1.25 + idx * sliceW + randInt(-15, 15);
+      const y = randInt(175, h - radius * 1.5);
+      
+      bubbles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 1.8,
+        vy: (Math.random() - 0.5) * 1.8,
+        radius,
+        text: item.text,
+        isCorrect: item.isCorrect,
+        color: colors[idx % colors.length],
+        spawnTime: Date.now()
+      });
+    });
+  }
+
+  function createExplosion(x, y, color) {
+    for (let i = 0; i < 16; i++) {
+      const angle = (Math.PI * 2 * i) / 16;
+      const speed = randInt(3, 8);
+      particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, alpha: 1, color });
+    }
+  }
+
+  function addFloatingText(x, y, text, color) {
+    floatingTexts.push({ x, y, text, color, alpha: 1 });
+  }
+
+  function detectMotion() {
+    motionCtx.save();
+    motionCtx.scale(-1, 1);
+    motionCtx.drawImage(video, -M_WIDTH, 0, M_WIDTH, M_HEIGHT);
+    motionCtx.restore();
+
+    const currentFrame = motionCtx.getImageData(0, 0, M_WIDTH, M_HEIGHT).data;
+    if (!prevFrameData) {
+      prevFrameData = new Uint8ClampedArray(currentFrame);
+      return null;
+    }
+
+    const diffGrid = new Uint8Array(M_WIDTH * M_HEIGHT);
+    for (let i = 0; i < currentFrame.length; i += 4) {
+      const avgDiff = (Math.abs(currentFrame[i] - prevFrameData[i]) +
+                       Math.abs(currentFrame[i + 1] - prevFrameData[i + 1]) +
+                       Math.abs(currentFrame[i + 2] - prevFrameData[i + 2])) / 3;
+      if (avgDiff > motionThreshold) diffGrid[i / 4] = 1;
+    }
+
+    prevFrameData.set(currentFrame);
+    return diffGrid;
+  }
+
+  function checkBubbleHit(bubble, diffGrid) {
+    if (!diffGrid || Date.now() - bubble.spawnTime < 600) return false;
+
+    const scaleX = M_WIDTH / canvas.width;
+    const scaleY = M_HEIGHT / canvas.height;
+    const mx = Math.floor(bubble.x * scaleX);
+    const my = Math.floor(bubble.y * scaleY);
+    const mr = Math.max(4, Math.floor(bubble.radius * scaleX * 0.85));
+
+    let activePixels = 0, totalPixels = 0;
+    for (let dy = -mr; dy <= mr; dy++) {
+      for (let dx = -mr; dx <= mr; dx++) {
+        if (dx * dx + dy * dy <= mr * mr) {
+          const px = mx + dx, py = my + dy;
+          if (px >= 0 && px < M_WIDTH && py >= 0 && py < M_HEIGHT) {
+            totalPixels++;
+            if (diffGrid[py * M_WIDTH + px] === 1) activePixels++;
+          }
+        }
+      }
+    }
+    return totalPixels > 0 && (activePixels / totalPixels) > 0.22;
+  }
+
+  function gameLoop() {
+    if (!isPlaying) return;
+
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const diffGrid = detectMotion();
+
+    let remainingCorrect = 0;
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.x += b.vx;
+      b.y += b.vy;
+
+      if (b.x - b.radius < 10 || b.x + b.radius > canvas.width - 10) b.vx *= -1;
+      if (b.y - b.radius < 140 || b.y + b.radius > canvas.height - 10) b.vy *= -1;
+
+      if (b.isCorrect) remainingCorrect++;
+
+      if (checkBubbleHit(b, diffGrid)) {
+        if (b.isCorrect) {
+          playSound('pop');
+          combo++;
+          const bonus = combo >= 3 ? 5 : 0;
+          const gained = 10 + bonus;
+          score += gained;
+          correctCount++;
+          createExplosion(b.x, b.y, '#10B981');
+          addFloatingText(b.x, b.y, bonus > 0 ? `+${gained} (Kombo!)` : `+10`, '#34D399');
+        } else {
+          playSound('wrong');
+          combo = 0;
+          score = Math.max(0, score - 5);
+          wrongCount++;
+          createExplosion(b.x, b.y, '#EF4444');
+          addFloatingText(b.x, b.y, `-5`, '#F87171');
+        }
+
+        updateHUD();
+        bubbles.splice(i, 1);
+        continue;
+      }
+
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(17, 24, 39, 0.78)';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(b.x - b.radius * 0.3, b.y - b.radius * 0.3, b.radius * 0.16, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      const fontSize = b.text.length > 5 ? Math.floor(b.radius * 0.38) : Math.floor(b.radius * 0.48);
+      ctx.font = `bold ${fontSize}px Segoe UI, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.text, b.x, b.y);
+    }
+
+    if (remainingCorrect === 0 && isPlaying) nextMission();
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy; p.alpha -= 0.04;
+      if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 1.8; ft.alpha -= 0.025;
+      if (ft.alpha <= 0) { floatingTexts.splice(i, 1); continue; }
+      ctx.globalAlpha = ft.alpha;
+      ctx.fillStyle = ft.color;
+      ctx.font = 'bold 28px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.globalAlpha = 1;
+    }
+
+    animFrameId = requestAnimationFrame(gameLoop);
+  }
+
+  function updateHUD() {
+    document.getElementById('hud-score').innerText = score;
+    document.getElementById('hud-combo').innerText = combo + 'x';
+    document.getElementById('hud-time').innerText = timeLeft + 's';
+  }
+
+  function nextMission() {
+    playSound('level');
+    currentMission = generateMission(playerGrade);
+    document.getElementById('mission-banner').innerText = currentMission.prompt;
+    spawnBubbles();
+  }
+
+  async function initGame() {
+    const nameInput = document.getElementById('player-name').value.trim();
+    if (!nameInput) {
+      alert('Silakan masukkan nama siswa terlebih dahulu!');
+      return;
+    }
+
+    playerName = nameInput;
+    playerGrade = document.getElementById('player-grade').value;
+    motionThreshold = Number(document.getElementById('sensitivity').value);
+
+    const btn = document.getElementById('btn-start');
+    btn.disabled = true;
+    btn.innerText = 'Menyiapkan Kamera & Soal...';
+
+    if (SCRIPT_URL && !SCRIPT_URL.includes('TEMPEL_URL')) {
+      fetch(`${SCRIPT_URL}?kelas=${playerGrade}`)
+        .then(res => res.json())
+        .then(data => { if (data.questions) customQuestions = data.questions; })
+        .catch(() => {});
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      window.addEventListener('resize', () => {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      });
+
+      score = 0; correctCount = 0; wrongCount = 0; combo = 0;
+      timeLeft = 60;
+      prevFrameData = null;
+      isPlaying = true;
+
+      document.getElementById('hud-player').innerText = `${playerName} (Kls ${playerGrade})`;
+      updateHUD();
+
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('gameover-screen').classList.add('hidden');
+      document.getElementById('game-container').style.display = 'block';
+
+      nextMission();
+
+      const missionIntervalMs = Number(playerGrade) >= 5 ? 16000 : 12000;
+      missionTimerInterval = setInterval(() => {
+        if (isPlaying) nextMission();
+      }, missionIntervalMs);
+
+      gameTimerInterval = setInterval(() => {
+        timeLeft--;
+        updateHUD();
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+
+      gameLoop();
+
+    } catch (err) {
+      btn.disabled = false;
+      btn.innerText = 'Izinkan Kamera & Mulai';
+      alert('Gagal mengakses webcam: ' + err.message);
+    }
+  }
+
+  async function endGame() {
+    isPlaying = false;
+    clearInterval(gameTimerInterval);
+    clearInterval(missionTimerInterval);
+    cancelAnimationFrame(animFrameId);
+
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach(track => track.stop());
+    }
+
+    document.getElementById('game-container').style.display = 'none';
+    document.getElementById('gameover-screen').classList.remove('hidden');
+
+    const total = correctCount + wrongCount;
+    const acc = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+
+    document.getElementById('go-summary').innerText = `${playerName} • Kelas ${playerGrade} SD`;
+    document.getElementById('go-score').innerText = score;
+    document.getElementById('go-bs').innerText = `${correctCount} / ${wrongCount}`;
+    document.getElementById('go-acc').innerText = `${acc}%`;
+    document.getElementById('go-grade').innerText = playerGrade;
+
+    const lbLoading = document.getElementById('lb-loading');
+    lbLoading.classList.remove('hidden');
+    lbLoading.innerText = 'Menyimpan skor ke Spreadsheet...';
+    document.getElementById('lb-table').classList.add('hidden');
+
+    if (!SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) {
+      lbLoading.innerText = 'URL Apps Script belum dipasang di kode HTML.';
+      return;
+    }
+
+    try {
+      const response = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          nama: playerName,
+          kelas: playerGrade,
+          skor: score,
+          benar: correctCount,
+          salah: wrongCount
+        })
+      });
+      const data = await response.json();
+      renderLeaderboard(data.leaderboard || []);
+    } catch (err) {
+      lbLoading.innerText = 'Skor terkirim, namun gagal memuat tabel peringkat: ' + err.message;
+    }
+  }
+
+  function renderLeaderboard(topList) {
+    document.getElementById('lb-loading').classList.add('hidden');
+    const table = document.getElementById('lb-table');
+    const tbody = document.getElementById('lb-body');
+    tbody.innerHTML = '';
+
+    if (!topList || topList.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">Belum ada data peringkat.</td></tr>';
+    } else {
+      topList.forEach((item, index) => {
+        const tr = document.createElement('tr');
+        if (index === 0) tr.className = 'rank-1';
+        tr.innerHTML = `
+          <td>${index === 0 ? '🥇' : index + 1}</td>
+          <td>${escapeHtml(item.nama)}</td>
+          <td>${item.skor}</td>
+          <td>${item.akurasi}%</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+    table.classList.remove('hidden');
+  }
+
+  function resetToLobby() {
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('lobby-screen').classList.remove('hidden');
+    const btn = document.getElementById('btn-start');
+    btn.disabled = false;
+    btn.innerText = 'Izinkan Kamera & Mulai';
+  }
+
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+</script>
+</body>
+</html>
