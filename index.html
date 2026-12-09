@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Math Punch AR - Game Numerasi SD</title>
+  <!-- Load MediaPipe Hands untuk deteksi khusus tangan/jari -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     body { background: #111827; color: #fff; overflow: hidden; height: 100vh; width: 100vw; display: flex; justify-content: center; align-items: center; }
@@ -52,9 +54,16 @@
       position: absolute; top: 80px; left: 50%; transform: translateX(-50%);
       background: rgba(37, 99, 235, 0.94); border: 2px solid #93C5FD;
       padding: 12px 26px; border-radius: 50px; z-index: 10;
-      font-size: 1.3rem; font-weight: 800; text-align: center;
+      font-size: 1.25rem; font-weight: 800; text-align: center;
       box-shadow: 0 10px 25px rgba(0,0,0,0.5); pointer-events: none;
-      white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis;
+      max-width: 94vw; line-height: 1.3;
+    }
+
+    #hand-hint {
+      position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.8); border: 1px solid #4B5563;
+      padding: 6px 16px; border-radius: 20px; font-size: 0.82rem; color: #D1D5DB;
+      z-index: 10; pointer-events: none;
     }
 
     .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
@@ -68,7 +77,7 @@
     .rank-1 { color: #FBBF24; font-weight: bold; }
     
     .hidden { display: none !important; }
-    .tip-box { font-size: 0.8rem; color: #93C5FD; background: rgba(30, 58, 138, 0.4); padding: 8px; border-radius: 8px; margin-top: 12px; }
+    .tip-box { font-size: 0.8rem; color: #93C5FD; background: rgba(30, 58, 138, 0.4); padding: 10px; border-radius: 8px; margin-top: 12px; line-height: 1.4; }
     .db-badge { display: inline-block; font-size: 0.75rem; padding: 4px 10px; border-radius: 20px; margin-bottom: 12px; background: #064E3B; color: #6EE7B7; border: 1px solid #059669; }
   </style>
 </head>
@@ -78,7 +87,7 @@
   <div id="lobby-screen" class="overlay-panel">
     <h1>🫧 Math Punch AR</h1>
     <div id="db-status" class="db-badge">● Terhubung ke Spreadsheet</div>
-    <p class="subtitle">Pecahkan gelembung jawaban yang benar menggunakan gerakan tanganmu di depan kamera!</p>
+    <p class="subtitle">Sentuh gelembung jawaban menggunakan <strong>ujung jari telunjukmu</strong> di depan kamera!</p>
     
     <div class="form-group">
       <label for="player-name">Nama Lengkap Siswa</label>
@@ -98,16 +107,18 @@
     </div>
 
     <div class="form-group">
-      <label for="sensitivity">Sensitivitas Gerakan Kamera</label>
-      <select id="sensitivity">
-        <option value="35">Normal (Ruangan Terang)</option>
-        <option value="25">Tinggi (Gerakan Ringan / Cahaya Redup)</option>
-        <option value="50">Rendah (Latar Belakang Ramai)</option>
+      <label for="game-duration">Durasi Permainan</label>
+      <select id="game-duration">
+        <option value="60">60 Detik (Standar)</option>
+        <option value="90">90 Detik (Santai - Cocok Kelas 5 & 6)</option>
+        <option value="45">45 Detik (Cepat)</option>
       </select>
     </div>
 
     <button id="btn-start" class="btn" onclick="initGame()">Izinkan Kamera & Mulai</button>
-    <div class="tip-box">Pastikan posisi berdiri/duduk berjarak ±1 meter dari webcam agar tangan terlihat jelas.</div>
+    <div class="tip-box">
+      ✋ <strong>Mode Deteksi Jari Aktif:</strong> Gerakan kepala atau badan tidak akan memecahkan gelembung. Arahkan telunjuk tangan kiri/kanan ke gelembung!
+    </div>
   </div>
 
   <!-- 2. GAME ARENA -->
@@ -132,6 +143,7 @@
     </div>
 
     <div id="mission-banner">Memuat Soal...</div>
+    <div id="hand-hint">✋ Angkat tanganmu di depan kamera hingga kursor jari muncul</div>
 
     <video id="webcam" autoplay playsinline></video>
     <canvas id="game-canvas"></canvas>
@@ -163,10 +175,9 @@
 <script>
   // =========================================================================
   // TEMPELKAN URL WEB APP APPS SCRIPT ANDA DI BAWAH INI:
-  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx7Fy8mPAWYZTZ9s1jhCDz9W2fhfoGpLVy2RzSZEY885Eapvummqm4ptPmhPBq4RZt6Rg/exec';
+  const SCRIPT_URL = 'TEMPEL_URL_WEB_APP_APPS_SCRIPT_DISINI';
   // =========================================================================
 
-  // Cek status konfigurasi URL saat halaman dimuat
   window.addEventListener('DOMContentLoaded', () => {
     const badge = document.getElementById('db-status');
     if (!SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) {
@@ -179,7 +190,6 @@
 
   let playerName = '';
   let playerGrade = 1;
-  let motionThreshold = 35;
   
   let score = 0;
   let correctCount = 0;
@@ -189,27 +199,27 @@
   let isPlaying = false;
 
   let currentMission = null;
+  let lastMissionPrompt = '';
   let customQuestions = [];
   let bubbles = [];
   let particles = [];
   let floatingTexts = [];
 
+  // Koordinat ujung jari telunjuk (kiri & kanan) + skeleton tangan
+  let fingerPointers = []; 
+  let handSkeletons = [];
+  let handsDetector = null;
+  let isProcessingAI = false;
+
   let gameTimerInterval = null;
-  let missionTimerInterval = null;
+  let missionTimeout = null;
   let animFrameId = null;
 
   const video = document.getElementById('webcam');
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
 
-  const motionCanvas = document.createElement('canvas');
-  const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
-  const M_WIDTH = 160;
-  const M_HEIGHT = 120;
-  motionCanvas.width = M_WIDTH;
-  motionCanvas.height = M_HEIGHT;
-  let prevFrameData = null;
-
+  // Web Audio API
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   function playSound(type) {
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -244,23 +254,36 @@
   }
 
   function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
-  function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+  function shuffle(arr) { return [...arr].sort(() => Math.random() - 0.5); }
 
+  // Generator Soal Kelas 1 - 6 (Anti-soal berulang berturut-turut)
   function generateMission(grade) {
-    if (customQuestions.length > 0 && Math.random() < 0.25) {
-      return customQuestions[randInt(0, customQuestions.length - 1)];
+    let mission = null;
+    let attempts = 0;
+
+    while (attempts < 10) {
+      attempts++;
+      if (customQuestions.length > 0 && Math.random() < 0.25) {
+        mission = customQuestions[randInt(0, customQuestions.length - 1)];
+      } else {
+        mission = buildGradeMission(Number(grade));
+      }
+      if (mission.prompt !== lastMissionPrompt) break;
     }
 
-    const g = Number(grade);
-    
+    lastMissionPrompt = mission.prompt;
+    return mission;
+  }
+
+  function buildGradeMission(g) {
     if (g === 1) {
       const mode = randInt(1, 3);
       if (mode === 1) {
-        const batas = randInt(8, 14);
+        const batas = randInt(7, 14);
         return {
           prompt: `Pecahkan angka LEBIH DARI ${batas}!`,
           correct: [String(batas + 1), String(batas + 3), String(batas + 5)],
-          wrong: [String(batas - 1), String(batas - 3), String(batas - 5)]
+          wrong: [String(batas - 1), String(batas - 3), String(batas - 5), String(batas)]
         };
       } else if (mode === 2) {
         return { prompt: `Pecahkan semua ANGKA GENAP!`, correct: ['2', '6', '10', '14', '18'], wrong: ['1', '5', '9', '13', '17'] };
@@ -273,10 +296,10 @@
       const mode = randInt(1, 3);
       if (mode === 1) {
         const a = randInt(12, 45), b = randInt(5, 30), ans = a + b;
-        return { prompt: `Pecahkan hasil dari ${a} + ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 2), String(ans - 3), String(ans + 10), String(ans - 1)] };
+        return { prompt: `Pecahkan hasil dari ${a} + ${b} !`, correct: [String(ans)], wrong: [String(ans + 2), String(ans - 3), String(ans + 10), String(ans - 1)] };
       } else if (mode === 2) {
         const a = randInt(30, 80), b = randInt(8, 25), ans = a - b;
-        return { prompt: `Pecahkan hasil dari ${a} - ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 3), String(ans - 2), String(ans + 10), String(ans - 5)] };
+        return { prompt: `Pecahkan hasil dari ${a} - ${b} !`, correct: [String(ans)], wrong: [String(ans + 3), String(ans - 2), String(ans + 10), String(ans - 5)] };
       } else {
         const kel = [5, 10][randInt(0, 1)];
         return { prompt: `Pecahkan semua KELIPATAN ${kel}!`, correct: [String(kel * 2), String(kel * 4), String(kel * 7)], wrong: [String(kel * 2 + 2), String(kel * 3 + 1), String(kel * 5 + 3)] };
@@ -287,13 +310,13 @@
       const mode = randInt(1, 3);
       if (mode === 1) {
         const a = randInt(3, 9), b = randInt(4, 9), ans = a * b;
-        return { prompt: `Pecahkan hasil dari ${a} × ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + a), String(ans - b), String(ans + 4), String(ans - 3)] };
+        return { prompt: `Pecahkan hasil dari ${a} × ${b} !`, correct: [String(ans)], wrong: [String(ans + a), String(ans - b), String(ans + 4), String(ans - 3)] };
       } else if (mode === 2) {
         const b = randInt(3, 8), ans = randInt(4, 9), a = b * ans;
-        return { prompt: `Pecahkan hasil dari ${a} ÷ ${b} !`, correct: [String(ans), String(ans)], wrong: [String(ans + 1), String(ans + 2), String(ans - 1), String(b)] };
+        return { prompt: `Pecahkan hasil dari ${a} ÷ ${b} !`, correct: [String(ans)], wrong: [String(ans + 1), String(ans + 2), String(ans - 1), String(b)] };
       } else {
         const r = randInt(2, 7);
-        return { prompt: `Pecahkan bilangan dengan RATUSAN = ${r}!`, correct: [`${r}15`, `${r}80`, `${r}04`], wrong: [`1${r}5`, `80${r}`, `${r + 1}20`] };
+        return { prompt: `Pecahkan bilangan dengan RATUSAN = ${r}!`, correct: [`${r}15`, `${r}80`, `${r}04`], wrong: [`1${r}5`, `80${r}`, `${r + 1}20`, `9${r}1`] };
       }
     }
 
@@ -301,7 +324,7 @@
       const mode = randInt(1, 3);
       if (mode === 1) {
         const k = randInt(6, 9);
-        return { prompt: `Pecahkan semua KELIPATAN ${k}!`, correct: [String(k * 2), String(k * 3), String(k * 5)], wrong: [String(k * 2 + 1), String(k * 4 - 1), String(k * 3 + 2)] };
+        return { prompt: `Pecahkan semua KELIPATAN ${k}!`, correct: [String(k * 2), String(k * 3), String(k * 5)], wrong: [String(k * 2 + 1), String(k * 4 - 1), String(k * 3 + 2), String(k * 5 + 1)] };
       } else if (mode === 2) {
         const bankFaktor = [
           { n: 24, c: ['3', '4', '6', '8', '12'], w: ['5', '7', '9', '10'] },
@@ -320,26 +343,26 @@
         { prompt: 'Pecahkan yang senilai dengan 1/2 !', correct: ['2/4', '3/6', '0,5', '50%'], wrong: ['1/3', '0,25', '25%', '2/5'] },
         { prompt: 'Pecahkan yang senilai dengan 3/4 !', correct: ['6/8', '0,75', '75%'], wrong: ['3/5', '0,34', '34%', '0,5'] },
         { prompt: 'Pecahkan yang senilai dengan 1/5 !', correct: ['2/10', '0,2', '20%'], wrong: ['0,5', '50%', '1/2', '0,15'] },
-        { prompt: 'Konversi: 2,5 km = ... meter?', correct: ['2.500 m', '2.500 m'], wrong: ['250 m', '25.000 m', '25 m', '500 m'] },
-        { prompt: 'Konversi: 350 cm = ... meter?', correct: ['3,5 m', '3,5 m'], wrong: ['35 m', '0,35 m', '3.500 m', '350 m'] },
-        { prompt: 'Konversi: 4.500 gram = ... kg?', correct: ['4,5 kg', '4,5 kg'], wrong: ['45 kg', '0,45 kg', '450 kg', '4 kg'] },
-        { prompt: 'Konversi: 2 ton = ... kg?', correct: ['2.000 kg', '2.000 kg'], wrong: ['200 kg', '20 kg', '20.000 kg', '500 kg'] }
+        { prompt: 'Konversi: 2,5 km = ... meter?', correct: ['2.500 m'], wrong: ['250 m', '25.000 m', '25 m', '500 m'] },
+        { prompt: 'Konversi: 350 cm = ... meter?', correct: ['3,5 m'], wrong: ['35 m', '0,35 m', '3.500 m', '350 m'] },
+        { prompt: 'Konversi: 4.500 gram = ... kg?', correct: ['4,5 kg'], wrong: ['45 kg', '0,45 kg', '450 kg', '4 kg'] },
+        { prompt: 'Konversi: 2 ton = ... kg?', correct: ['2.000 kg'], wrong: ['200 kg', '20 kg', '20.000 kg', '500 kg'] }
       ];
       return bank5[randInt(0, bank5.length - 1)];
     }
 
     if (g === 6) {
       const bank6 = [
-        { prompt: 'Pecahkan hasil dari 7² + √16 !', correct: ['53', '53'], wrong: ['18', '51', '65', '23'] },
-        { prompt: 'Pecahkan hasil dari √144 - 2³ !', correct: ['4', '4'], wrong: ['6', '8', '10', '2'] },
+        { prompt: 'Pecahkan hasil dari 7² + √16 !', correct: ['53'], wrong: ['18', '51', '65', '23'] },
+        { prompt: 'Pecahkan hasil dari √144 - 2³ !', correct: ['4'], wrong: ['6', '8', '10', '2'] },
         { prompt: 'Pecahkan semua BILANGAN KUADRAT!', correct: ['16', '25', '36', '49', '64'], wrong: ['12', '18', '27', '45', '50'] },
-        { prompt: 'Operasi Pecahan: 1/2 + 1/4 = ...', correct: ['3/4', '3/4'], wrong: ['2/6', '1/3', '2/4', '1/8'] },
-        { prompt: 'Operasi Pecahan: 3/4 - 1/2 = ...', correct: ['1/4', '1/4'], wrong: ['2/2', '1/2', '2/4', '3/8'] },
+        { prompt: 'Operasi Pecahan: 1/2 + 1/4 = ...', correct: ['3/4'], wrong: ['2/6', '1/3', '2/4', '1/8'] },
+        { prompt: 'Operasi Pecahan: 3/4 - 1/2 = ...', correct: ['1/4'], wrong: ['2/2', '1/2', '2/4', '3/8'] },
         { prompt: 'Operasi Pecahan: 2/3 × 3/4 = ...', correct: ['1/2', '6/12'], wrong: ['5/7', '8/9', '1/4', '2/4'] },
-        { prompt: 'Operasi Pecahan: 1/2 ÷ 1/4 = ...', correct: ['2', '2'], wrong: ['1/8', '1/2', '4', '1/4'] },
-        { prompt: 'Volume KUBUS dengan rusuk 4 cm?', correct: ['64 cm³', '64 cm³'], wrong: ['16 cm³', '48 cm³', '24 cm³', '96 cm³'] },
-        { prompt: 'Luas Permukaan KUBUS rusuk 3 cm?', correct: ['54 cm²', '54 cm²'], wrong: ['27 cm²', '18 cm²', '36 cm²', '9 cm²'] },
-        { prompt: 'Volume BALOK (p=5, l=3, t=2 cm)?', correct: ['30 cm³', '30 cm³'], wrong: ['10 cm³', '15 cm³', '60 cm³', '20 cm³'] },
+        { prompt: 'Operasi Pecahan: 1/2 ÷ 1/4 = ...', correct: ['2'], wrong: ['1/8', '1/2', '4', '1/4'] },
+        { prompt: 'Volume KUBUS dengan rusuk 4 cm?', correct: ['64 cm³'], wrong: ['16 cm³', '48 cm³', '24 cm³', '96 cm³'] },
+        { prompt: 'Luas Permukaan KUBUS rusuk 3 cm?', correct: ['54 cm²'], wrong: ['27 cm²', '18 cm²', '36 cm²', '9 cm²'] },
+        { prompt: 'Volume BALOK (p=5, l=3, t=2 cm)?', correct: ['30 cm³'], wrong: ['10 cm³', '15 cm³', '60 cm³', '20 cm³'] },
         { prompt: 'Peluang muncul ANGKA pada 1 koin?', correct: ['1/2', '0,5'], wrong: ['1/4', '1/6', '1', '1/3'] },
         { prompt: 'Peluang muncul mata dadu GENAP?', correct: ['1/2', '3/6'], wrong: ['1/6', '2/6', '1/3', '4/6'] }
       ];
@@ -347,36 +370,50 @@
     }
   }
 
+  // --- SPAWN GELEMBUNG ANTI-TUMPANG TINDIH ---
   function spawnBubbles() {
     bubbles = [];
     if (!currentMission) return;
 
-    const totalBubbles = 5;
-    const numCorrect = 2;
-    let pool = [];
+    const correctPool = shuffle(currentMission.correct);
+    const wrongPool = shuffle(currentMission.wrong);
 
+    // Ambil maksimal 2 jawaban benar (atau 1 jika soal hitungan tunggal) & sisanya pengecoh unik
+    const numCorrect = Math.min(2, correctPool.length);
+    const totalBubbles = 5;
+    const numWrong = Math.min(totalBubbles - numCorrect, wrongPool.length);
+
+    let pool = [];
     for (let i = 0; i < numCorrect; i++) {
-      pool.push({ text: currentMission.correct[randInt(0, currentMission.correct.length - 1)], isCorrect: true });
+      pool.push({ text: correctPool[i], isCorrect: true });
     }
-    for (let i = numCorrect; i < totalBubbles; i++) {
-      pool.push({ text: currentMission.wrong[randInt(0, currentMission.wrong.length - 1)], isCorrect: false });
+    for (let i = 0; i < numWrong; i++) {
+      pool.push({ text: wrongPool[i], isCorrect: false });
     }
     pool = shuffle(pool);
 
     const w = canvas.width;
     const h = canvas.height;
-    const radius = Math.max(48, Math.min(w, h) * 0.085);
+    const radius = Math.max(48, Math.min(w, h) * 0.082);
     const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#06B6D4', '#F59E0B'];
 
     pool.forEach((item, idx) => {
-      const sliceW = (w - radius * 2.5) / totalBubbles;
-      const x = radius * 1.25 + idx * sliceW + randInt(-15, 15);
-      const y = randInt(175, h - radius * 1.5);
-      
+      let x, y, validPos = false, tries = 0;
+      while (!validPos && tries < 40) {
+        tries++;
+        const sliceW = (w - radius * 2.4) / pool.length;
+        x = radius * 1.2 + idx * sliceW + randInt(-20, 20);
+        x = Math.max(radius + 15, Math.min(w - radius - 15, x));
+        y = randInt(175, h - radius - 50);
+
+        // Pastikan tidak bertumpuk dengan gelembung lain
+        validPos = bubbles.every(other => Math.hypot(x - other.x, y - other.y) > radius * 2.2);
+      }
+
       bubbles.push({
         x, y,
-        vx: (Math.random() - 0.5) * 1.8,
-        vy: (Math.random() - 0.5) * 1.8,
+        vx: (Math.random() - 0.5) * 1.6,
+        vy: (Math.random() - 0.5) * 1.6,
         radius,
         text: item.text,
         isCorrect: item.isCorrect,
@@ -398,57 +435,80 @@
     floatingTexts.push({ x, y, text, color, alpha: 1 });
   }
 
-  function detectMotion() {
-    motionCtx.save();
-    motionCtx.scale(-1, 1);
-    motionCtx.drawImage(video, -M_WIDTH, 0, M_WIDTH, M_HEIGHT);
-    motionCtx.restore();
-
-    const currentFrame = motionCtx.getImageData(0, 0, M_WIDTH, M_HEIGHT).data;
-    if (!prevFrameData) {
-      prevFrameData = new Uint8ClampedArray(currentFrame);
-      return null;
+  // --- INISIALISASI MEDIAPIPE HANDS (KHUSUS DETEKSI JARI TANGAN) ---
+  async function setupHandTracking() {
+    if (handsDetector) return;
+    if (typeof Hands === 'undefined') {
+      console.warn('MediaPipe Hands gagal dimuat, menggunakan fallback sentuhan/mouse.');
+      return;
     }
 
-    const diffGrid = new Uint8Array(M_WIDTH * M_HEIGHT);
-    for (let i = 0; i < currentFrame.length; i += 4) {
-      const avgDiff = (Math.abs(currentFrame[i] - prevFrameData[i]) +
-                       Math.abs(currentFrame[i + 1] - prevFrameData[i + 1]) +
-                       Math.abs(currentFrame[i + 2] - prevFrameData[i + 2])) / 3;
-      if (avgDiff > motionThreshold) diffGrid[i / 4] = 1;
-    }
+    handsDetector = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
 
-    prevFrameData.set(currentFrame);
-    return diffGrid;
+    handsDetector.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.6
+    });
+
+    handsDetector.onResults((results) => {
+      fingerPointers = [];
+      handSkeletons = [];
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        document.getElementById('hand-hint').style.display = 'none';
+
+        results.multiHandLandmarks.forEach((landmarks) => {
+          // Landmark #8 adalah ujung jari telunjuk (Index Finger Tip)
+          // Karena video di-mirror horizontal, koordinat X dibalik: (1 - x)
+          const indexTip = landmarks[8];
+          fingerPointers.push({
+            x: (1 - indexTip.x) * canvas.width,
+            y: indexTip.y * canvas.height
+          });
+
+          // Simpan titik sendi tangan untuk visualisasi kerangka jari tipis
+          handSkeletons.push(landmarks.map(pt => ({
+            x: (1 - pt.x) * canvas.width,
+            y: pt.y * canvas.height
+          })));
+        });
+      }
+    });
   }
 
-  function checkBubbleHit(bubble, diffGrid) {
-    if (!diffGrid || Date.now() - bubble.spawnTime < 600) return false;
+  // --- DETEKSI SENTUHAN JARI KE GELEMBUNG ---
+  function checkFingerHit(bubble) {
+    // Grace period 500ms agar tidak langsung pecah saat gelembung baru muncul
+    if (Date.now() - bubble.spawnTime < 500) return false;
 
-    const scaleX = M_WIDTH / canvas.width;
-    const scaleY = M_HEIGHT / canvas.height;
-    const mx = Math.floor(bubble.x * scaleX);
-    const my = Math.floor(bubble.y * scaleY);
-    const mr = Math.max(4, Math.floor(bubble.radius * scaleX * 0.85));
-
-    let activePixels = 0, totalPixels = 0;
-    for (let dy = -mr; dy <= mr; dy++) {
-      for (let dx = -mr; dx <= mr; dx++) {
-        if (dx * dx + dy * dy <= mr * mr) {
-          const px = mx + dx, py = my + dy;
-          if (px >= 0 && px < M_WIDTH && py >= 0 && py < M_HEIGHT) {
-            totalPixels++;
-            if (diffGrid[py * M_WIDTH + px] === 1) activePixels++;
-          }
-        }
+    for (let i = 0; i < fingerPointers.length; i++) {
+      const ptr = fingerPointers[i];
+      const dist = Math.hypot(ptr.x - bubble.x, ptr.y - bubble.y);
+      // Toleransi jari telunjuk +16px agar nyaman disentuh
+      if (dist <= bubble.radius + 16) {
+        return true;
       }
     }
-    return totalPixels > 0 && (activePixels / totalPixels) > 0.22;
+    return false;
   }
 
+  // --- GAME LOOP UTAMA ---
   function gameLoop() {
     if (!isPlaying) return;
 
+    // 1. Kirim frame video ke MediaPipe Hands secara asinkron tanpa menghambat FPS
+    if (handsDetector && !isProcessingAI && video.readyState >= 2) {
+      isProcessingAI = true;
+      handsDetector.send({ image: video })
+        .then(() => { isProcessingAI = false; })
+        .catch(() => { isProcessingAI = false; });
+    }
+
+    // 2. Gambar Video Webcam (Mirror)
     ctx.save();
     ctx.scale(-1, 1);
     ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
@@ -457,20 +517,41 @@
     ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const diffGrid = detectMotion();
+    // 3. Fisika pantulan antar-gelembung agar tidak saling menutupi
+    for (let i = 0; i < bubbles.length; i++) {
+      for (let j = i + 1; j < bubbles.length; j++) {
+        const b1 = bubbles[i], b2 = bubbles[j];
+        const dx = b2.x - b1.x;
+        const dy = b2.y - b1.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = b1.radius + b2.radius + 12;
+        if (dist < minDist && dist > 0) {
+          const angle = Math.atan2(dy, dx);
+          const overlap = (minDist - dist) / 2;
+          b1.x -= Math.cos(angle) * overlap;
+          b1.y -= Math.sin(angle) * overlap;
+          b2.x += Math.cos(angle) * overlap;
+          b2.y += Math.sin(angle) * overlap;
+          b1.vx *= -1; b2.vx *= -1;
+        }
+      }
+    }
 
+    // 4. Update & Gambar Gelembung
     let remainingCorrect = 0;
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const b = bubbles[i];
       b.x += b.vx;
       b.y += b.vy;
 
-      if (b.x - b.radius < 10 || b.x + b.radius > canvas.width - 10) b.vx *= -1;
-      if (b.y - b.radius < 140 || b.y + b.radius > canvas.height - 10) b.vy *= -1;
+      if (b.x - b.radius < 12) { b.x = b.radius + 12; b.vx *= -1; }
+      if (b.x + b.radius > canvas.width - 12) { b.x = canvas.width - b.radius - 12; b.vx *= -1; }
+      if (b.y - b.radius < 145) { b.y = b.radius + 145; b.vy *= -1; }
+      if (b.y + b.radius > canvas.height - 15) { b.y = canvas.height - b.radius - 15; b.vy *= -1; }
 
       if (b.isCorrect) remainingCorrect++;
 
-      if (checkBubbleHit(b, diffGrid)) {
+      if (checkFingerHit(b)) {
         if (b.isCorrect) {
           playSound('pop');
           combo++;
@@ -494,9 +575,10 @@
         continue;
       }
 
+      // Gambar Lingkaran Gelembung
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(17, 24, 39, 0.78)';
+      ctx.fillStyle = 'rgba(17, 24, 39, 0.82)';
       ctx.fill();
       ctx.lineWidth = 5;
       ctx.strokeStyle = b.color;
@@ -515,8 +597,36 @@
       ctx.fillText(b.text, b.x, b.y);
     }
 
-    if (remainingCorrect === 0 && isPlaying) nextMission();
+    if (remainingCorrect === 0 && isPlaying) {
+      nextMission();
+    }
 
+    // 5. Gambar Kursor Cahaya di Ujung Jari Telunjuk (Feedback Visual untuk Siswa)
+    handSkeletons.forEach(pts => {
+      ctx.fillStyle = 'rgba(96, 165, 250, 0.45)';
+      pts.forEach(p => {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+      });
+    });
+
+    fingerPointers.forEach(ptr => {
+      // Lingkaran luar bercahaya
+      ctx.beginPath();
+      ctx.arc(ptr.x, ptr.y, 20, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#FBBF24';
+      ctx.stroke();
+
+      // Titik inti telunjuk
+      ctx.beginPath();
+      ctx.arc(ptr.x, ptr.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    });
+
+    // 6. Update Partikel Ledakan
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx; p.y += p.vy; p.alpha -= 0.04;
@@ -527,6 +637,7 @@
       ctx.globalAlpha = 1;
     }
 
+    // 7. Update Teks Poin Melayang
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.y -= 1.8; ft.alpha -= 0.025;
@@ -549,11 +660,28 @@
   }
 
   function nextMission() {
+    clearTimeout(missionTimeout);
     playSound('level');
     currentMission = generateMission(playerGrade);
     document.getElementById('mission-banner').innerText = currentMission.prompt;
     spawnBubbles();
+
+    // Reset timer pergantian soal otomatis (18s untuk kelas 5-6, 13s untuk kelas 1-4)
+    const missionDuration = Number(playerGrade) >= 5 ? 18000 : 13000;
+    missionTimeout = setTimeout(() => {
+      if (isPlaying) nextMission();
+    }, missionDuration);
   }
+
+  // Fallback jika pengguna mengklik/menyentuh layar langsung
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!isPlaying) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const clickY = (e.clientY - rect.top) * (canvas.height / rect.height);
+    fingerPointers = [{ x: clickX, y: clickY }];
+    setTimeout(() => { fingerPointers = []; }, 150);
+  });
 
   async function initGame() {
     const nameInput = document.getElementById('player-name').value.trim();
@@ -564,11 +692,11 @@
 
     playerName = nameInput;
     playerGrade = document.getElementById('player-grade').value;
-    motionThreshold = Number(document.getElementById('sensitivity').value);
+    const selectedDuration = Number(document.getElementById('game-duration').value) || 60;
 
     const btn = document.getElementById('btn-start');
     btn.disabled = true;
-    btn.innerText = 'Menyiapkan Kamera & Soal...';
+    btn.innerText = 'Memuat AI Deteksi Tangan & Kamera...';
 
     if (SCRIPT_URL && !SCRIPT_URL.includes('TEMPEL_URL')) {
       fetch(`${SCRIPT_URL}?kelas=${playerGrade}`)
@@ -578,6 +706,8 @@
     }
 
     try {
+      await setupHandTracking();
+
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
         audio: false
@@ -593,11 +723,14 @@
       });
 
       score = 0; correctCount = 0; wrongCount = 0; combo = 0;
-      timeLeft = 60;
-      prevFrameData = null;
+      timeLeft = selectedDuration;
+      fingerPointers = [];
+      handSkeletons = [];
+      lastMissionPrompt = '';
       isPlaying = true;
 
       document.getElementById('hud-player').innerText = `${playerName} (Kls ${playerGrade})`;
+      document.getElementById('hand-hint').style.display = 'block';
       updateHUD();
 
       document.getElementById('lobby-screen').classList.add('hidden');
@@ -605,11 +738,6 @@
       document.getElementById('game-container').style.display = 'block';
 
       nextMission();
-
-      const missionIntervalMs = Number(playerGrade) >= 5 ? 16000 : 12000;
-      missionTimerInterval = setInterval(() => {
-        if (isPlaying) nextMission();
-      }, missionIntervalMs);
 
       gameTimerInterval = setInterval(() => {
         timeLeft--;
@@ -629,7 +757,7 @@
   async function endGame() {
     isPlaying = false;
     clearInterval(gameTimerInterval);
-    clearInterval(missionTimerInterval);
+    clearTimeout(missionTimeout);
     cancelAnimationFrame(animFrameId);
 
     if (video.srcObject) {
